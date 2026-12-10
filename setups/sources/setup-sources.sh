@@ -8,7 +8,7 @@
 #   /etc/apt/sources.list.d/debian.sources    trixie (base system, deb822)
 #   /etc/apt/sources.list.d/forky.sources     Debian 14 "forky" (testing)
 #   /etc/apt/sources.list.d/google-chrome.sources    Google Chrome
-#   /etc/apt/sources.list.d/wine.sources      Wine (openSUSE OBS, latest)
+#   /etc/apt/sources.list.d/wine.sources      WineHQ (official Debian 13)
 #   /etc/apt/sources.list.d/vscode.sources    Microsoft VSCode
 #   /etc/apt/sources.list.d/firefox.sources   Mozilla Firefox
 #   /etc/apt/sources.list.d/virtualbox.sources Oracle VirtualBox
@@ -49,8 +49,8 @@ DEBIAN_KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
 
 GOOGLE_KEYRING=$KEYRINGS_D/google-chrome.gpg
 GOOGLE_KEY_URL=https://dl.google.com/linux/linux_signing_key.pub
-WINE_KEYRING=$KEYRINGS_D/wine-obs.gpg
-WINE_KEY_URL=https://download.opensuse.org/repositories/Emulators:/Wine:/Debian/Debian_13/Release.key
+WINE_KEYRING=$KEYRINGS_D/winehq-archive.key
+WINE_KEY_URL=https://dl.winehq.org/wine-builds/winehq.key
 VSCODE_KEYRING=$KEYRINGS_D/microsoft.gpg
 VSCODE_KEY_URL=https://packages.microsoft.com/keys/microsoft.asc
 FIREFOX_KEYRING=$KEYRINGS_D/packages.mozilla.org.asc
@@ -203,13 +203,13 @@ write_wine() {
         cp -a "$SCRIPT_DIR/wine.sources" "$WINE_SRC"
     else
         cat > "$WINE_SRC" <<EOF
-# Wine (openSUSE OBS Emulators:/Wine:/Debian) - opt-in, latest upstream builds.
-# Install with:  apt install --install-recommends wine-devel
-# (wine-staging / wine-stable also available)
+# WineHQ Official Repository (Debian 13 / Trixie) - opt-in.
+# Install with:  apt install --install-recommends winehq-devel
+# (winehq-staging / winehq-stable also available)
 Types: deb
-URIs: https://download.opensuse.org/repositories/Emulators:/Wine:/Debian/Debian_13/
-Suites: /
-Components:
+URIs: https://dl.winehq.org/wine-builds/debian
+Suites: trixie
+Components: main
 Architectures: amd64 i386
 Signed-By: $WINE_KEYRING
 Enabled: no
@@ -282,7 +282,7 @@ usage_hints() {
     echo "Installing from each repo:"
     echo "  forky     : sudo apt -t forky install <package>"
     echo "  google    : sudo apt install google-chrome-stable"
-    echo "  wine      : sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install --install-recommends wine-devel"
+    echo "  wine      : sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install --install-recommends winehq-devel"
     echo "  vscode    : sudo apt install code"
     echo "  firefox   : sudo apt install firefox"
     echo "  virtualbox: sudo apt search virtualbox   # e.g. apt install virtualbox-7.1"

@@ -1,10 +1,10 @@
-# Wine (openSUSE OBS Emulators:/Wine:/Debian) - opt-in, latest upstream builds.
-# Install with:  apt install --install-recommends wine-devel
-# (wine-staging / wine-stable also available)
+# WineHQ Official Repository (Debian 13 / Trixie) - opt-in.
+# Install with:  apt install --install-recommends winehq-devel
+# (winehq-staging / winehq-stable also available)
 Types: deb
-URIs: https://download.opensuse.org/repositories/Emulators:/Wine:/Debian/Debian_13/
-Suites: /
-Components:
+URIs: https://dl.winehq.org/wine-builds/debian
+Suites: trixie
+Components: main
 Architectures: amd64 i386
-Signed-By: /etc/apt/keyrings/wine-obs.gpg
+Signed-By: /etc/apt/keyrings/winehq-archive.key
 Enabled: no
