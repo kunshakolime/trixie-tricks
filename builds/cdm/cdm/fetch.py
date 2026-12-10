@@ -666,7 +666,7 @@ def _print_progress(shared: SharedProgress, interactive: bool) -> None:
         f"{human_rate(rate)}  tasks {shared.tasks_done}/{shared.tasks_total}"
     )
     if interactive:
-        print("\r" + line, end="", file=sys.stderr, flush=True)
+        print("\r" + line + "\x1b[K", end="", file=sys.stderr, flush=True)
     else:
         print(line, file=sys.stderr, flush=True)
 
