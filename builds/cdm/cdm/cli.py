@@ -152,8 +152,8 @@ def build_download_parser() -> argparse.ArgumentParser:
     parser.add_argument("--range-file", action="append", default=[], metavar="FILE")
     parser.add_argument("-s", "--streams", type=int, default=DEFAULT_STREAMS, metavar="N")
     parser.add_argument(
-        "--task-size", type=_size_arg, default=DEFAULT_TASK_SIZE, metavar="SIZE",
-        help="maximum bytes per HTTP request (default: 8MiB)",
+        "--task-size", type=_size_arg, default=None, metavar="SIZE",
+        help="maximum bytes per HTTP request (default: unlimited; split by --streams)",
     )
     parser.add_argument("--retries", type=int, default=DEFAULT_RETRIES, metavar="N")
     parser.add_argument("--retry-delay", type=float, default=1.0, metavar="SEC")
@@ -239,8 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--range-file", action="append", default=[], metavar="FILE", help="read ranges from FILE")
     p.add_argument("-s", "--streams", type=int, default=DEFAULT_STREAMS, metavar="N")
     p.add_argument(
-        "--task-size", type=_size_arg, default=DEFAULT_TASK_SIZE, metavar="SIZE",
-        help="maximum bytes per HTTP request (default: 8MiB)",
+        "--task-size", type=_size_arg, default=None, metavar="SIZE",
+        help="maximum bytes per HTTP request (default: unlimited; split by --streams)",
     )
     p.add_argument("--retries", type=int, default=DEFAULT_RETRIES, metavar="N")
     p.add_argument("--retry-delay", type=float, default=1.0, metavar="SEC")
@@ -490,7 +490,7 @@ def _validate_fetch_args(args) -> None:
         raise UsageError("--streams must be between 1 and 64")
     if args.retries < 0:
         raise UsageError("--retries must be >= 0")
-    if args.task_size <= 0:
+    if args.task_size is not None and args.task_size <= 0:
         raise UsageError("--task-size must be positive")
     if not math.isfinite(args.retry_delay) or args.retry_delay < 0:
         raise UsageError("--retry-delay must be zero or a positive number")
@@ -500,7 +500,7 @@ def _build_fetch_options(args, ranges, proxies, pinned, probe_proxy) -> FetchOpt
     return FetchOptions(
         ranges=ranges,
         streams=args.streams,
-        task_size=args.task_size,
+        task_size=args.task_size if args.task_size is not None else DEFAULT_TASK_SIZE,
         retries=args.retries,
         retry_delay=args.retry_delay,
         proxies=proxies,

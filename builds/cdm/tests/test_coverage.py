@@ -63,6 +63,17 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(tasks[0][0], 0)
         self.assertEqual(tasks[-1][1], 100)
 
+    def test_tasks_unlimited_single_and_multi_stream(self):
+        m = make_manifest(size=1024 * 1024 * 100, block_size=1024 * 1024)
+        self.assertEqual(
+            tasks_for_ranges(m, [(0, m["size"])], 0, desired_tasks=1),
+            [(0, m["size"])],
+        )
+        tasks = tasks_for_ranges(m, [(0, m["size"])], 0, desired_tasks=4)
+        self.assertEqual(len(tasks), 4)
+        self.assertEqual(tasks[0], (0, 25 * 1024 * 1024))
+        self.assertEqual(tasks[-1], (75 * 1024 * 1024, m["size"]))
+
     def test_finalize_and_verify(self):
         data = bytes(range(100))
         with tempfile.NamedTemporaryFile(delete=False) as f:

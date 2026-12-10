@@ -137,14 +137,13 @@ selected byte ranges (partial ranges are not assembled automatically).
 1. `init` probes the URL (HEAD, then a `Range: bytes=0-0` GET if needed) for
    size, range support, `ETag` and `Last-Modified`, then creates the manifest
    and an empty compact data file.
-2. `fetch` computes the missing byte intervals, splits them into HTTP tasks
-   (default maximum 8 MiB per request), and distributes those tasks over the
-   requested number of streams. Each stream owns its own `pycurl` handle and
+2. `fetch` computes the missing byte intervals, splits them across the
+   requested number of streams (1 HTTP request per stream by default, or capped
+   with `--task-size`), and runs each stream with its own `pycurl` handle and
    proxy assignment.
-3. Each task reserves a contiguous region of the compact data file. Body bytes
-   are written only to that region, and the region is mapped into the logical
-   file only after the whole task body has arrived and each block segment has
-   been hashed.
+3. Each task reserves a contiguous region of the compact data file. As each
+   1 MiB block completes and passes SHA-256 hashing, it is committed to the
+   logical map and flushed to disk every couple of seconds for resume safety.
 4. Completed blocks are recorded as `done` with their SHA-256. Partially
    received blocks are recorded as `partial` with hashed fragments. The data
    file contains only those verified bytes; logical holes read as zeros.
@@ -152,7 +151,7 @@ selected byte ranges (partial ranges are not assembled automatically).
    fragments, streams the verified ranges into a temporary full-size output,
    and atomically renames it into place.
 
-Defaults: **1 MiB** blocks, **4** streams, **3** retries, **30 s** connect
+Defaults: **1 MiB** blocks, **1** stream, **3** retries, **30 s** connect
 timeout, TLS verification **on**, environment proxies **ignored**.
 
 ### Ranges are HTTP-inclusive
@@ -439,8 +438,8 @@ Common flags:
 - `-r, --range` — bytes (`10-19`, `10-`, `-1024`, `42`), percentages
   (`0%-50%`), or `K/N` slices (`1/2` = first half).
 - `--range-file FILE` — read ranges from a file.
-- `-s, --streams N` — concurrent streams (default 4).
-- `--task-size SIZE` — maximum bytes per HTTP request (default `8MiB`).
+- `-s, --streams N` — concurrent streams (default 1).
+- `--task-size SIZE` — maximum bytes per HTTP request (default: unlimited; split by `--streams`).
 - `--retries N`, `--retry-delay SEC` — retry policy.
 - `--force`, `--restart`, `--no-check-remote`, `--fail-fast`.
 - `-H, --header 'Name: value'`, `--user USER:PASS`, `--user-agent`.

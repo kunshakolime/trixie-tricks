@@ -310,6 +310,12 @@ class RangeWriter:
         write_all(self.store.fd, data, self.phys + (logical_offset - self.start))
         return len(data)
 
+    def commit_range(self, start: int, end: int) -> None:
+        """Commit a sub-interval of this reservation to the store."""
+        if start < self.start or end > self.end or end <= start:
+            return
+        self.store._commit(start, end, self.phys + (start - self.start))
+
     def commit(self) -> None:
         if self._committed:
             return

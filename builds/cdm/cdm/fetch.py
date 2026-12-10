@@ -42,8 +42,8 @@ from .util import (
 )
 
 DEFAULT_BLOCK_SIZE = 1024 * 1024
-DEFAULT_TASK_SIZE = 8 * 1024 * 1024
-DEFAULT_STREAMS = 4
+DEFAULT_TASK_SIZE = 0
+DEFAULT_STREAMS = 1
 DEFAULT_RETRIES = 3
 DEFAULT_RETRY_DELAY = 1.0
 
@@ -489,16 +489,35 @@ def _run_task_with_retries(
     end: int,
 ) -> None:
     attempts = max(0, opts.retries) + 1
-    segments = _segments_for_task(manifest.data, start, end)
-    writer = store.writer(start, end)
+    cur_start = start
+    committed_end = start
     last_error: BaseException | None = None
     for attempt in range(1, attempts + 1):
         if shared.cancel.is_set():
             raise Cancelled("download cancelled")
+        if committed_end > cur_start:
+            cur_start = committed_end
+            if cur_start >= end:
+                with shared.state_lock:
+                    shared.tasks_done += 1
+                return
+        segments = _segments_for_task(manifest.data, cur_start, end)
+        writer = store.writer(cur_start, end)
+
+        def on_segment(block_index: int, seg_start: int, seg_end: int, digest: str) -> None:
+            nonlocal committed_end
+            with shared.state_lock:
+                writer.commit_range(seg_start, seg_end)
+                _commit_block_segment(manifest, store, block_index, seg_start, seg_end, digest)
+                shared.bytes_done += seg_end - seg_start
+                _stream_stat(manifest, worker_id, bytes_=seg_end - seg_start)
+                if seg_end > committed_end:
+                    committed_end = seg_end
+
         try:
-            result = download_range(
+            download_range(
                 manifest.data["final_url"] or manifest.data["url"],
-                start=start,
+                start=cur_start,
                 end=end,
                 total_size=manifest.data["size"],
                 writer=writer,
@@ -510,8 +529,11 @@ def _run_task_with_retries(
                 expected_etag=manifest.data.get("etag"),
                 expected_last_modified=manifest.data.get("last_modified"),
                 cancel_event=shared.cancel,
+                on_segment=on_segment,
             )
-            _apply_segments(manifest, store, writer, shared, result.segments, start, end, worker_id)
+            with shared.state_lock:
+                shared.tasks_done += 1
+                _stream_stat(manifest, worker_id, requests=1)
             if opts.verbose and not opts.quiet:
                 _log(opts, f"stream {worker_id}: {start}-{end - 1} ok ({human_bytes(end - start)})")
             return
@@ -564,33 +586,27 @@ def _run_task_with_retries(
         )
 
 
-def _apply_segments(
+def _commit_block_segment(
     manifest: Manifest,
     store: DataStore,
-    writer,
-    shared: SharedProgress,
-    segments: Iterable[tuple[int, int, int, str]],
-    start: int,
-    end: int,
-    worker_id: int,
+    block_index: int,
+    seg_start: int,
+    seg_end: int,
+    digest: str,
 ) -> None:
     from .coverage import add_fragment, finalize_block
 
-    with shared.state_lock:
-        writer.commit()
-        for index, rel_start, rel_end, digest in segments:
-            _, _, length = block_bounds(manifest.data, index)
-            entry = manifest.data.setdefault("blocks", {}).get(str(index))
-            if rel_start == 0 and rel_end == length and entry is None:
-                # The segment is exactly the whole block, so its hash is the
-                # canonical block hash. No extra read needed.
-                manifest.data["blocks"][str(index)] = {"state": "done", "sha256": digest}
-            else:
-                add_fragment(manifest.data, index, rel_start, rel_end, digest)
-                finalize_block(manifest.data, index, store)
-        shared.tasks_done += 1
-        shared.bytes_done += end - start
-        _stream_stat(manifest, worker_id, requests=1, bytes_=end - start)
+    block_start, _, length = block_bounds(manifest.data, block_index)
+    rel_start = seg_start - block_start
+    rel_end = seg_end - block_start
+    entry = manifest.data.setdefault("blocks", {}).get(str(block_index))
+    if rel_start == 0 and rel_end == length and entry is None:
+        # The segment is exactly the whole block, so its hash is the
+        # canonical block hash. No extra read needed.
+        manifest.data["blocks"][str(block_index)] = {"state": "done", "sha256": digest}
+    else:
+        add_fragment(manifest.data, block_index, rel_start, rel_end, digest)
+        finalize_block(manifest.data, block_index, store)
 
 
 def _stream_stat(

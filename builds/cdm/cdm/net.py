@@ -620,6 +620,7 @@ class RangeSink:
         end: int,
         segments: list[tuple[int, int, int]],
         block_size: int,
+        on_segment: Callable[[int, int, int, str], None] | None = None,
     ):
         """segments: list of (block_index, absolute_start, absolute_end)."""
         self.writer = writer
@@ -628,8 +629,10 @@ class RangeSink:
         self.expected = end - start
         self.segments = segments
         self.block_size = block_size
+        self.on_segment = on_segment
         self.pos = start
         self.hashers: dict[int, object] = {}
+        self.digests: dict[int, str] = {}
         for block_index, seg_start, seg_end in segments:
             self.hashers[block_index] = _new_hasher()
         self._seg_sorted = sorted(segments, key=lambda s: s[1])
@@ -661,6 +664,10 @@ class RangeSink:
             remaining -= n
             view = view[n:]
             if offset >= seg_end:
+                digest = self.hashers[block_index].hexdigest()
+                self.digests[block_index] = digest
+                if self.on_segment is not None:
+                    self.on_segment(block_index, seg_start, seg_end, digest)
                 self._seg_idx += 1
         self.pos = offset
         return len(data)
@@ -674,7 +681,7 @@ class RangeSink:
         out = []
         for block_index, seg_start, seg_end in self.segments:
             block_start = block_index * self.block_size
-            digest = self.hashers[block_index].hexdigest()
+            digest = self.digests.get(block_index) or self.hashers[block_index].hexdigest()
             out.append(
                 (block_index, seg_start - block_start, seg_end - block_start, digest)
             )
@@ -703,13 +710,14 @@ def download_range(
     expected_last_modified: str | None = None,
     allow_full_200: bool = False,
     cancel_event=None,
+    on_segment: Callable[[int, int, int, str], None] | None = None,
 ) -> TransferResult:
     """Download [start, end) into a reserved writer and validate 206 semantics."""
     if start >= end:
         raise ValueError("empty download range")
     curl = pycurl.Curl()
     collector = HeaderCollector()
-    sink = RangeSink(writer, start, end, segments, block_size)
+    sink = RangeSink(writer, start, end, segments, block_size, on_segment=on_segment)
     callback_error: list[BaseException] = []
     state = {"headers_validated": False, "status": None}
     start_time = time.monotonic()

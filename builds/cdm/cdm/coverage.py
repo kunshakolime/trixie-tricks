@@ -178,15 +178,15 @@ def missing_blocks_in_range(manifest: dict, start: int, end: int) -> list[tuple[
 def tasks_for_ranges(
     manifest: dict,
     selected: Iterable[tuple[int, int]],
-    task_size: int,
+    task_size: int | None,
     *,
     desired_tasks: int = 1,
 ) -> list[tuple[int, int]]:
     """Missing tasks for selected ranges.
 
-    *task_size* caps each HTTP request.  When *desired_tasks* is greater than
-    one, the effective task size is reduced enough to keep all requested
-    streams busy even for files smaller than one task.
+    When *task_size* is positive it caps each HTTP request.  Otherwise each
+    contiguous missing interval stays a single request (or is split evenly across
+    *desired_tasks* when multiple streams are requested).
     """
     missing: list[tuple[int, int]] = []
     for start, end in clamp_intervals(selected, int(manifest["size"])):
@@ -194,13 +194,16 @@ def tasks_for_ranges(
     missing = normalize_intervals(missing)
     if not missing:
         return []
-    effective = task_size
-    if desired_tasks > 1:
-        total = sum(b - a for a, b in missing)
-        chunk = (total + desired_tasks - 1) // desired_tasks
-        # Don't turn a tiny range into dozens of microscopic HTTP requests.
-        floor = min(int(manifest["block_size"]), 64 * 1024)
-        effective = min(task_size, max(floor, chunk, 1))
+    cap = task_size if task_size and task_size > 0 else 0
+    if desired_tasks <= 1:
+        return split_intervals(missing, cap) if cap else list(missing)
+    total = sum(b - a for a, b in missing)
+    chunk = (total + desired_tasks - 1) // desired_tasks
+    # Don't turn a tiny range into dozens of microscopic HTTP requests.
+    floor = min(int(manifest["block_size"]), 64 * 1024)
+    effective = max(floor, chunk, 1)
+    if cap:
+        effective = min(cap, effective)
     return split_intervals(missing, effective)
 
 

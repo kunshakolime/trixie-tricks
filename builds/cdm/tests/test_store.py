@@ -95,6 +95,18 @@ class DataStoreTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_partial_commit_range(self):
+        with tempfile.TemporaryDirectory() as td:
+            manifest = FakeManifest(10)
+            store = DataStore(manifest, path=os.path.join(td, "data")).open()
+            try:
+                writer = store.writer(0, 10)
+                writer.write(0, b"abcde")
+                writer.commit_range(0, 5)
+                self.assertEqual(store.read(0, 10), b"abcde\x00\x00\x00\x00\x00")
+            finally:
+                store.close()
+
 
 if __name__ == "__main__":
     unittest.main()
