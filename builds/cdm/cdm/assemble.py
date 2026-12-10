@@ -25,7 +25,7 @@ def assemble_manifest(
     output: str | None = None,
     force: bool = False,
     keep_data: bool = False,
-    verify: bool = True,
+    verify: bool = False,
 ) -> dict:
     with file_lock(manifest_path, exclusive=True):
         manifest = Manifest.load(manifest_path)
@@ -52,14 +52,17 @@ def _assemble_locked(
     marker = data.get("assembled")
     if marker and not force and os.path.isfile(output_path):
         # A previous assemble already published and verified this output. Be
-        # idempotent: re-verify the output and clean up any data left behind by
-        # an interrupted post-assembly cleanup.
-        whole = _hash_file(output_path, size)
+        # idempotent: clean up any data left behind by an interrupted cleanup,
+        # and only re-hash when --verify is requested.
         expected = data.get("whole_sha256") or marker.get("sha256")
-        if expected and expected != whole:
-            raise VerifyError(
-                f"whole-file SHA-256 mismatch: expected {expected}, got {whole}"
-            )
+        whole = expected
+        if verify:
+            whole = _hash_file(output_path, size)
+            if expected and expected != whole:
+                raise VerifyError(
+                    f"whole-file SHA-256 mismatch: expected {expected}, got {whole}"
+                )
+            data["whole_sha256"] = whole
         kept = bool(marker.get("data_kept"))
         if not kept and os.path.isfile(store.path):
             try:
@@ -67,7 +70,6 @@ def _assemble_locked(
             except OSError:
                 kept = True
         marker["data_kept"] = kept
-        data["whole_sha256"] = whole
         manifest.save()
         return _summary(
             manifest, whole, output_path, already_assembled=True, kept=kept
@@ -121,23 +123,43 @@ def _assemble_locked(
                         raise VerifyError(
                             f"block {index} SHA-256 mismatch in existing output"
                         )
-            whole = source.hash_range(0, size) if size else hashlib.sha256().hexdigest()
             expected = data.get("whole_sha256")
-            if expected and expected != whole:
-                raise VerifyError(
-                    f"whole-file SHA-256 mismatch: expected {expected}, got {whole}"
-                )
-            data["whole_sha256"] = whole
+            whole = expected
+            if verify or not marker:
+                whole = source.hash_range(0, size) if size else hashlib.sha256().hexdigest()
+                if expected and expected != whole:
+                    raise VerifyError(
+                        f"whole-file SHA-256 mismatch: expected {expected}, got {whole}"
+                    )
+                data["whole_sha256"] = whole
             manifest.save()
             return _summary(
                 manifest, whole, output_path, already_assembled=True, kept=False
             )
 
-        whole = _write_and_hash(manifest, source, output_path, force=force, verify=verify)
+        whole = None
+        if (
+            not verify
+            and not keep_data
+            and size > 0
+            and data.get("data", {}).get("segments") == [[0, size, 0]]
+            and store.physical_size() == size
+        ):
+            directory = os.path.dirname(os.path.abspath(output_path)) or "."
+            os.makedirs(directory, exist_ok=True)
+            source.close()
+            try:
+                os.replace(store.path, output_path)
+            except OSError:
+                store.open(create=False)
+                whole = _write_and_hash(manifest, source, output_path, force=force, verify=verify)
+        else:
+            whole = _write_and_hash(manifest, source, output_path, force=force, verify=verify)
     finally:
         source.close()
 
-    data["whole_sha256"] = whole
+    if whole is not None:
+        data["whole_sha256"] = whole
     if os.path.abspath(output_path) != os.path.abspath(manifest.output_path):
         # Persist an explicit --output choice so later commands look at the
         # file that was actually published.
@@ -180,7 +202,7 @@ def _write_and_hash(
     *,
     force: bool,
     verify: bool,
-) -> str:
+) -> str | None:
     data = manifest.data
     size = data["size"]
     directory = os.path.dirname(os.path.abspath(output_path)) or "."
@@ -189,14 +211,16 @@ def _write_and_hash(
     try:
         os.fchmod(fd_out, 0o644)
         os.ftruncate(fd_out, size)
-        whole = hashlib.sha256()
+        whole = hashlib.sha256() if verify else None
         for index in range(data["block_count"]):
             start, end, _ = block_bounds(data, index)
-            block_hash = hashlib.sha256()
+            block_hash = hashlib.sha256() if verify else None
             for pos, chunk in store.iter_chunks(start, end):
                 write_all(fd_out, chunk, pos)
-                whole.update(chunk)
-                block_hash.update(chunk)
+                if whole is not None:
+                    whole.update(chunk)
+                if block_hash is not None:
+                    block_hash.update(chunk)
             if verify:
                 entry = data.get("blocks", {}).get(str(index))
                 if not entry or entry.get("state") != "done":
@@ -213,7 +237,7 @@ def _write_and_hash(
         if os.path.exists(output_path) and not force:
             raise StateError(f"output already exists: {output_path} (use --force to overwrite)")
         os.replace(tmp, output_path)
-        return whole.hexdigest()
+        return whole.hexdigest() if whole is not None else None
     except BaseException:
         if fd_out >= 0:
             try:
@@ -228,7 +252,7 @@ def _write_and_hash(
 
 
 def _summary(
-    manifest: Manifest, whole: str, output_path: str, *, already_assembled: bool, kept: bool
+    manifest: Manifest, whole: str | None, output_path: str, *, already_assembled: bool, kept: bool
 ) -> dict:
     return {
         "ok": True,

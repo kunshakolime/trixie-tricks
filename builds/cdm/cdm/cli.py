@@ -168,6 +168,10 @@ def build_download_parser() -> argparse.ArgumentParser:
         "--no-assemble", action="store_true",
         help="fetch only; leave the verified data for a later `cdm assemble`",
     )
+    parser.add_argument(
+        "--verify", action="store_true",
+        help="re-hash blocks and compute whole-file SHA-256 during assembly",
+    )
     parser.add_argument("--keep-data", dest="keep_data", action="store_true", help="keep the compact data file after assembly")
     parser.set_defaults(func=cmd_download)
     return parser
@@ -280,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", help="override the manifest output path")
     p.add_argument("--force", action="store_true", help="overwrite an existing output")
     p.add_argument("--keep-data", dest="keep_data", action="store_true", help="keep the compact data file after assembly")
-    p.add_argument("--no-verify", action="store_true", help="skip per-block hash checks (whole file is still hashed)")
+    p.add_argument("--verify", action="store_true", default=False, help="re-hash blocks and compute whole-file SHA-256")
     p.set_defaults(func=cmd_assemble)
 
     # ---------------------------------------------------------------- import
@@ -326,7 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="what to do when overlapping bytes disagree (default: error)",
     )
     p.add_argument("--no-verify-source", action="store_true", help="trust source hashes without re-hashing")
-    p.add_argument("--no-verify", action="store_true", help="skip per-block hash checks during assembly")
+    p.add_argument("--verify", action="store_true", default=False, help="re-hash blocks and compute whole-file SHA-256 during assembly")
     p.set_defaults(func=cmd_stitch)
 
     # ---------------------------------------------------------------- export
@@ -557,7 +561,8 @@ def _print_fetch_report(args, report: dict, *, assembled: dict | None = None) ->
     elif assembled is not None:
         verb = "Already assembled" if assembled.get("already_assembled") else "Assembled"
         print(f"{verb}: {assembled['output']}")
-        print(f"SHA-256: {assembled['sha256']}")
+        if assembled.get("sha256"):
+            print(f"SHA-256: {assembled['sha256']}")
         print(
             f"Data kept: {'yes' if assembled['data_kept'] else 'no (removed after assembly)'}"
         )
@@ -637,7 +642,7 @@ def cmd_download(args) -> int:
             output=args.output,
             force=args.force,
             keep_data=args.keep_data,
-            verify=True,
+            verify=args.verify,
         )
     _print_fetch_report(args, report, assembled=assembled)
     return 0 if report["ok"] else 4
@@ -674,7 +679,7 @@ def cmd_assemble(args) -> int:
         output=args.output,
         force=args.force,
         keep_data=args.keep_data,
-        verify=not args.no_verify,
+        verify=args.verify,
     )
     if args.json:
         _print_json(report)
@@ -684,7 +689,8 @@ def cmd_assemble(args) -> int:
         else:
             print(f"Assembled: {report['output']}")
         print(f"Size: {human_bytes(report['size'])}")
-        print(f"SHA-256: {report['sha256']}")
+        if report.get("sha256"):
+            print(f"SHA-256: {report['sha256']}")
         print(f"Data kept: {'yes' if report['data_kept'] else 'no (removed after assembly)'}")
     return 0
 
@@ -736,7 +742,7 @@ def cmd_stitch(args) -> int:
         output=args.output,
         force=args.force,
         keep_data=args.keep_data,
-        verify=not args.no_verify,
+        verify=args.verify,
     )
 
     if args.json:
@@ -750,7 +756,8 @@ def cmd_stitch(args) -> int:
         verb = "Already assembled" if result["already_assembled"] else "Stitched"
         print(f"{verb}: {result['output']}")
         print(f"Size: {human_bytes(result['size'])}")
-        print(f"SHA-256: {result['sha256']}")
+        if result.get("sha256"):
+            print(f"SHA-256: {result['sha256']}")
         print(f"Data kept: {'yes' if result['data_kept'] else 'no (removed after assembly)'}")
     return 0
 
