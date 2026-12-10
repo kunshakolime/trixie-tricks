@@ -55,8 +55,8 @@ cdm https://example.com/big.iso -r 1/2 -s 4
 # Machine / terminal B
 cdm https://example.com/big.iso -r 2/2 -s 4
 
-# Combine and assemble
-cdm stitch big.iso.1of2.cdm big.iso.2of2.cdm
+# Combine and assemble (auto-discovers big.iso.*of*.cdm)
+cdm stitch big.iso
 ```
 
 ### Manual step-by-step control
@@ -82,8 +82,8 @@ Range specs (`-r/--range`, repeatable/comma-separated, or `--range-file FILE`):
 Proxies (`http`, `https`, `socks4`, `socks4a`, `socks5`, `socks5h`; env proxies are ignored by default):
 
 ```sh
-# Round-robin pool
-cdm fetch big.iso -s 6 --proxy direct --proxy http://127.0.0.1:8080 --proxy socks5h://127.0.0.1:1080
+# Round-robin pool (-x is an alias for --proxy)
+cdm fetch big.iso -s 6 -x direct -x http://127.0.0.1:8080 -x socks5h://127.0.0.1:1080
 
 # Pin specific 0-based streams
 cdm fetch big.iso -s 4 --stream-proxy 0=direct --stream-proxy 2=http://proxy.example:3128

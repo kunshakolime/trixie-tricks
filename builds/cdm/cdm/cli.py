@@ -85,6 +85,7 @@ def _shared_parents():
 
     proxy_parent = argparse.ArgumentParser(add_help=False)
     proxy_parent.add_argument(
+        "-x",
         "--proxy",
         action="append",
         default=[],
@@ -722,11 +723,39 @@ def cmd_import(args) -> int:
     return 0
 
 
+def _discover_slice_manifests(target: str) -> list[str]:
+    import glob
+    import re
+
+    base = os.path.abspath(target)
+    pattern = f"{glob.escape(base)}.*of*{BUNDLE_SUFFIX}"
+    found: list[tuple[int, int, str]] = []
+    for bundle in glob.glob(pattern):
+        state = os.path.join(bundle, "state.json")
+        if not os.path.isfile(state):
+            continue
+        suffix = bundle[len(base) + 1 : -len(BUNDLE_SUFFIX)]
+        m = re.fullmatch(r"(\d+)of(\d+)", suffix)
+        if m:
+            found.append((int(m.group(1)), int(m.group(2)), state))
+    found.sort()
+    return [state for _, _, state in found]
+
+
 def cmd_stitch(args) -> int:
-    target = manifest_path_for(args.manifests[0], None)
+    if len(args.manifests) == 1:
+        discovered = _discover_slice_manifests(args.manifests[0])
+        if discovered:
+            manifests = discovered
+        else:
+            manifests = [manifest_path_for(args.manifests[0], None)]
+    else:
+        manifests = [manifest_path_for(m, None) for m in args.manifests]
+
+    target = manifests[0]
 
     imports = []
-    for source in args.manifests[1:]:
+    for source in manifests[1:]:
         imports.append(
             import_from(
                 target,
@@ -803,11 +832,17 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+_SUBCOMMANDS = frozenset(
+    {"init", "fetch", "status", "verify", "assemble", "import", "stitch", "export", "doctor"}
+)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    # A URL as the first argument means "download it"; otherwise this is a
-    # subcommand such as init/fetch/status/stitch.
-    parser = build_download_parser() if argv and _looks_like_url(argv[0]) else build_parser()
+    # Any URL argument (when not invoking a subcommand) means "download it",
+    # so flags like -x/--proxy can appear either before or after the URL.
+    use_download = bool(argv) and argv[0] not in _SUBCOMMANDS and any(_looks_like_url(a) for a in argv)
+    parser = build_download_parser() if use_download else build_parser()
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
