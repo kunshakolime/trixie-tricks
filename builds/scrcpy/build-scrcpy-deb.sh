@@ -26,7 +26,7 @@
 
 set -euo pipefail
 
-VERSION="5.0.1"
+VERSION="5.1"
 TARBALL="scrcpy-linux-x86_64-v${VERSION}.tar.gz"
 TARBALL_URL="https://github.com/Genymobile/scrcpy/releases/download/v${VERSION}/${TARBALL}"
 SUMS_URL="https://github.com/Genymobile/scrcpy/releases/download/v${VERSION}/SHA256SUMS.txt"
